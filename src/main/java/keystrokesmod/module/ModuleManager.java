@@ -66,11 +66,11 @@ public class ModuleManager {
     public static BHop bHop;
     public static NoHurtCam noHurtCam;
     public static Scaffold scaffold;
+    public static TellyBridge tellyBridge;
     public static AutoTool autoTool;
     public static Sprint sprint;
     public static Weather weather;
     public static ChatCommands chatCommands;
-    public static TellyBridge tellyBridge;  // NEW: TellyBridge module
 
     public void register() {
         this.addModule(autoClicker = new AutoClicker());
@@ -97,6 +97,7 @@ public class ModuleManager {
         this.addModule(new ChatBypass());
         this.addModule(noRotate = new NoRotate());
         this.addModule(scaffold = new Scaffold());
+        this.addModule(tellyBridge = new TellyBridge());
         this.addModule(new AutoRequeue());
         this.addModule(new AntiAFK());
         this.addModule(new Boost());
@@ -169,8 +170,6 @@ public class ModuleManager {
         this.addModule(new AutoWho());
         this.addModule(new Gui());
         this.addModule(new Shaders());
-        // NEW: Register TellyBridge module
-        this.addModule(tellyBridge = new TellyBridge());
         antiBot.enable();
         Collections.sort(this.modules, Comparator.comparing(Module::getName));
     }
