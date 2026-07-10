@@ -70,6 +70,7 @@ public class ModuleManager {
     public static Sprint sprint;
     public static Weather weather;
     public static ChatCommands chatCommands;
+    public static TellyBridge tellyBridge;  // NEW: TellyBridge module
 
     public void register() {
         this.addModule(autoClicker = new AutoClicker());
@@ -168,6 +169,8 @@ public class ModuleManager {
         this.addModule(new AutoWho());
         this.addModule(new Gui());
         this.addModule(new Shaders());
+        // NEW: Register TellyBridge module
+        this.addModule(tellyBridge = new TellyBridge());
         antiBot.enable();
         Collections.sort(this.modules, Comparator.comparing(Module::getName));
     }
