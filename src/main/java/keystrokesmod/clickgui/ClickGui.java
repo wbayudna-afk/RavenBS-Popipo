@@ -82,6 +82,11 @@ public class ClickGui extends GuiScreen {
     }
 
     public void initMain() {
+        // Rebuild normal category tabs so they always reflect the current module
+        // list (modules registered after startup, e.g. by scripts/profiles).
+        for (CategoryComponent categoryComponent : categories) {
+            categoryComponent.refreshModules();
+        }
         (this.logoSmoothWidth = this.smoothEntity = this.blurSmooth = this.backgroundFade = new Timer(500.0F)).start();
         this.sf = Raven.getScheduledExecutor().schedule(() -> {
             (this.logoSmoothLength = new Timer(650.0F)).start();

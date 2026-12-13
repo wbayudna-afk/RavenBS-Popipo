@@ -12,9 +12,15 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.play.client.C0APacketAnimation;
 import net.minecraft.util.*;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.GL11;
 
+import java.awt.Color;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -44,6 +50,10 @@ public class TellyBridge extends Module {
     private final ButtonSetting silentSwing;
     private final ButtonSetting autoSwap;
     private final ButtonSetting renderBlocks;
+    private final ButtonSetting ghostTarget;
+    private final ButtonSetting chromaColors;
+    private final SliderSetting trailTime;
+    private final SliderSetting fillAlpha;
 
     private final String[] rotationModes = new String[]{"None", "Legit", "Smooth", "Randomized"};
 
@@ -63,6 +73,11 @@ public class TellyBridge extends Module {
     private int groundTicks = 0;
     private double startY = -1;
 
+    // Soup-API-style visuals: recently placed blocks with fade-out, + ghost target
+    private final Map<BlockPos, Long> placedTrail = new HashMap<>();
+    private BlockPos lastTargetPos = null;
+    private long lastTargetTime = 0L;
+
     // Constants for bypass
     private static final float BASE_PITCH = 82.5f;
     private static final float PITCH_VARIATION = 3.0f;
@@ -73,7 +88,7 @@ public class TellyBridge extends Module {
     private static final float GCD_FACTOR = 0.005f;
 
     public TellyBridge() {
-        super("TellyBridge", category.player);
+        super("TellyBridge", category.cheat);
         this.registerSetting(rotationMode = new SliderSetting("Rotation", 2, rotationModes));
         this.registerSetting(placeDelay = new SliderSetting("Place delay", 85, 60, 150, 1));
         this.registerSetting(jumpDelay = new SliderSetting("Jump delay", 2, 0, 8, 1));
@@ -85,6 +100,10 @@ public class TellyBridge extends Module {
         this.registerSetting(silentSwing = new ButtonSetting("Silent swing", false));
         this.registerSetting(autoSwap = new ButtonSetting("Auto swap", true));
         this.registerSetting(renderBlocks = new ButtonSetting("Render blocks", true));
+        this.registerSetting(ghostTarget = new ButtonSetting("Ghost target", true));
+        this.registerSetting(chromaColors = new ButtonSetting("Chroma colors", true));
+        this.registerSetting(trailTime = new SliderSetting("Trail time (ms)", 400, 100, 1500, 25));
+        this.registerSetting(fillAlpha = new SliderSetting("Fill alpha", 90, 0, 255, 5));
     }
 
     @Override
@@ -106,6 +125,8 @@ public class TellyBridge extends Module {
     public void onDisable() {
         shouldBridge = false;
         hasJumped = false;
+        placedTrail.clear();
+        lastTargetPos = null;
     }
 
     @SubscribeEvent
@@ -263,6 +284,10 @@ public class TellyBridge extends Module {
         ItemStack heldItem = mc.thePlayer.getHeldItem();
         if (heldItem == null || !(heldItem.getItem() instanceof ItemBlock)) return;
 
+        // Visuals: remember the target position for the ghost block overlay
+        this.lastTargetPos = placePos;
+        this.lastTargetTime = System.currentTimeMillis();
+
         // Place the block
         if (mc.playerController.onPlayerRightClick(
                 mc.thePlayer,
@@ -282,6 +307,9 @@ public class TellyBridge extends Module {
             lastPlaceTime = System.currentTimeMillis();
             blocksPlaced++;
             consecutivePlaces++;
+
+            // Visuals: remember placed block for the fading trail
+            this.placedTrail.put(placePos, System.currentTimeMillis());
 
             // Humanized CPS: occasional pause after cluster
             if (humanizedCPS.isToggled() && consecutivePlaces >= CLUSTER_SIZE) {
@@ -429,6 +457,116 @@ public class TellyBridge extends Module {
 
     private void updatePitchJitter() {
         pitchJitter = (random.nextFloat() - 0.5f) * 0.5f;
+    }
+
+    // ============ VISUALS (Soup-API style) ============
+
+    @SubscribeEvent
+    public void onRenderWorld(RenderWorldLastEvent ev) {
+        if (!renderBlocks.isToggled()) return;
+        if (mc.thePlayer == null || mc.theWorld == null) return;
+
+        long now = System.currentTimeMillis();
+        long trailMs = (long) trailTime.getInput();
+
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glShadeModel(GL11.GL_SMOOTH);
+        GL11.glDisable(GL11.GL_CULL_FACE);
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
+        GL11.glDepthMask(false);
+
+        // 1. Fading trail of recently placed blocks
+        Iterator<Map.Entry<BlockPos, Long>> it = this.placedTrail.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BlockPos, Long> entry = it.next();
+            double age = (double) (now - entry.getValue()) / (double) trailMs;
+            if (age >= 1.0D) {
+                it.remove();
+                continue;
+            }
+            BlockPos pos = entry.getKey();
+            if (mc.theWorld.getBlockState(pos).getBlock() instanceof BlockAir) {
+                it.remove();
+                continue;
+            }
+            float fade = (float) (1.0D - age);
+            renderBlockOverlay(pos, fade, false);
+        }
+
+        // 2. Ghost target block (current placement aim)
+        if (ghostTarget.isToggled() && this.lastTargetPos != null) {
+            double age = (double) (now - this.lastTargetTime) / 250.0D;
+            if (age < 1.0D) {
+                renderBlockOverlay(this.lastTargetPos, (float) (1.0D - age), true);
+            }
+        }
+
+        GL11.glDepthMask(true);
+        GL11.glEnable(GL11.GL_CULL_FACE);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_ALPHA_TEST);
+    }
+
+    private void renderBlockOverlay(BlockPos pos, float fade, boolean ghost) {
+        double px = pos.getX() - mc.getRenderManager().viewerPosX;
+        double py = pos.getY() - mc.getRenderManager().viewerPosY;
+        double pz = pos.getZ() - mc.getRenderManager().viewerPosZ;
+
+        int rgb = chromaColors.isToggled() ? Utils.getChroma(2L, ghost ? 600L : 0L)
+                : new Color(94, 167, 255).getRGB();
+        int outlineCol = withAlpha(rgb, (int) (230 * fade));
+        int fillCol = withAlpha(rgb, (int) (fillAlpha.getInput() * fade));
+
+        AxisAlignedBB bb = new AxisAlignedBB(px, py, pz, px + 1.0D, py + 1.0D, pz + 1.0D);
+        if (ghost) {
+            double g = 0.002D;
+            bb = bb.expand(g, g, g);
+        }
+
+        RenderUtils.glColor(fillCol);
+        drawFilledBox(bb);
+        RenderUtils.glColor(outlineCol);
+        RenderUtils.drawBoundingBox(bb,
+                (float) (rgb >> 16 & 255) / 255.0F,
+                (float) (rgb >> 8 & 255) / 255.0F,
+                (float) (rgb & 255) / 255.0F,
+                fade);
+    }
+
+    private static int withAlpha(int rgb, int alpha) {
+        alpha = Math.max(0, Math.min(255, alpha));
+        return (alpha << 24) | (rgb & 0xFFFFFF);
+    }
+
+    private static void drawFilledBox(AxisAlignedBB bb) {
+        GL11.glBegin(GL11.GL_QUADS);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.minZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.maxX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.maxX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.maxZ);
+        GL11.glVertex3d(bb.minX, bb.minY, bb.minZ);
+        GL11.glVertex3d(bb.minX, bb.maxY, bb.minZ);
+        GL11.glEnd();
     }
 
     @Override
