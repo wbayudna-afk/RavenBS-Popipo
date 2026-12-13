@@ -73,6 +73,19 @@ public class CategoryComponent {
         this.scale = new ScaledResolution(Minecraft.getMinecraft());
         this.targetModuleY = this.moduleY;
 
+        // NOTE: do NOT populate the module list here. The ClickGui is constructed
+        // before ModuleManager.register() runs, so inCategory() would return an
+        // empty list and every tab except profiles/scripts (which are rebuilt by
+        // reloadModules after loading) would show nothing. We defer population to
+        // initMain(), which runs when the GUI is actually opened.
+    }
+
+    public void refreshModules() {
+        if (this.category == Module.category.profiles || this.category == Module.category.scripts) {
+            return; // these are populated by reloadModules(boolean)
+        }
+        this.modules.clear();
+        int moduleRenderY = this.titleHeight + 3;
         for (Module mod : Raven.getModuleManager().inCategory(this.category)) {
             ModuleComponent b = new ModuleComponent(mod, this, moduleRenderY);
             this.modules.add(b);

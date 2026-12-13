@@ -67,11 +67,13 @@ public class Raven {
         MinecraftForge.EVENT_BUS.register(new ModHelper(this.mc));
         Reflection.getFields();
         
-        // Initialize GUI first
-        clickGui = new ClickGui();
-        
-        // Then register modules
+        // Register modules BEFORE creating the ClickGui, otherwise every category
+        // tab is built from an empty module list (only profiles/scripts got
+        // repopulated later via reloadModules, which is why just those showed up).
         moduleManager.register();
+
+        // Initialize GUI after modules exist
+        clickGui = new ClickGui();
         
         scriptManager = new ScriptManager();
         keySrokeRenderer = new KeySrokeRenderer();
