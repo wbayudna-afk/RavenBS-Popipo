@@ -88,7 +88,7 @@ public class TellyBridge extends Module {
     private static final float GCD_FACTOR = 0.005f;
 
     public TellyBridge() {
-        super("TellyBridge", category.player);
+        super("TellyBridge", category.cheat);
         this.registerSetting(rotationMode = new SliderSetting("Rotation", 2, rotationModes));
         this.registerSetting(placeDelay = new SliderSetting("Place delay", 85, 60, 150, 1));
         this.registerSetting(jumpDelay = new SliderSetting("Jump delay", 2, 0, 8, 1));

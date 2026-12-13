@@ -247,6 +247,7 @@ public class Module {
         combat,
         movement,
         player,
+        cheat,
         world,
         render,
         minigames,
